@@ -19,6 +19,10 @@ daily re-arm runs in the background, often before dawn with no connectivity.
 `BootReceiver` restores the schedule after a reboot, app update, or timezone change; and a
 daily `DailyRescheduleWorker` heals the chain if a link is ever dropped.
 
+**An ignored alarm repeats.** Each ring lasts a minute; if nobody responds it rings again
+after the junction's snooze interval, until an hour after the event, and then leaves a
+"missed" notification.
+
 Polar latitudes are handled: on days with no sunrise or sunset the scheduler walks forward
 until the junction next occurs.
 
@@ -54,7 +58,7 @@ Requires JDK 17+. The Gradle wrapper pins Gradle 8.4.
 | `SCHEDULE_EXACT_ALARM` / `USE_EXACT_ALARM` | Fire at the junction rather than whenever the system batches work. |
 | `RECEIVE_BOOT_COMPLETED` | Exact alarms do not survive a reboot. |
 | `POST_NOTIFICATIONS` | Show the alarm. |
-| `USE_FULL_SCREEN_INTENT` | Wake the screen when the device is locked. |
+| `USE_FULL_SCREEN_INTENT` | Show Snooze and Dismiss over the lock screen, no unlock needed. |
 
-If exact alarms or notifications are turned off, the app shows an in-app banner linking
+If exact alarms, notifications or full-screen notifications are turned off, the app shows an in-app banner linking
 straight to the relevant system setting, rather than failing silently.

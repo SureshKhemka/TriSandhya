@@ -68,7 +68,11 @@ class AlarmReceiver : BroadcastReceiver() {
             return
         }
 
-        startAlarmSound(context, junction, eventTime(context, junction, intent))
+        // Ignoring the alarm must behave like snoozing it, so the next ring is armed
+        // now; Snooze replaces it and Dismiss cancels it.
+        val eventTime = eventTime(context, junction, intent)
+        val nextRing = scheduler.armUnansweredReRing(junction, eventTime)
+        startAlarmSound(context, junction, eventTime, nextRing)
 
         // A snooze re-fire must not re-arm the daily alarm: tomorrow was already
         // scheduled when the original alarm fired. Only the real daily firing re-arms.
@@ -81,11 +85,17 @@ class AlarmReceiver : BroadcastReceiver() {
      * (e.g. background-start blocked), falls back to a plain notification whose channel
      * carries the default alarm sound, so the alarm is never silent.
      */
-    private fun startAlarmSound(context: Context, junction: Junction, eventTime: ZonedDateTime) {
+    private fun startAlarmSound(
+        context: Context,
+        junction: Junction,
+        eventTime: ZonedDateTime,
+        nextRing: ZonedDateTime?
+    ) {
         val intent = Intent(context, AlarmSoundService::class.java).apply {
             action = AlarmSoundService.ACTION_PLAY
             putExtra(SandhyaScheduler.EXTRA_JUNCTION, junction.key)
             putExtra(SandhyaScheduler.EXTRA_EVENT_TIME, eventTime.toInstant().toEpochMilli())
+            nextRing?.let { putExtra(AlarmSoundService.EXTRA_NEXT_RING, it.toInstant().toEpochMilli()) }
         }
         try {
             ContextCompat.startForegroundService(context, intent)

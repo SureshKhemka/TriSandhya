@@ -9,11 +9,18 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.lifecycleScope
+import com.trisandhya.sunrisealarm.R
 import com.trisandhya.sunrisealarm.alarm.AlarmReceiver
+import com.trisandhya.sunrisealarm.alarm.AlarmSoundService
 import com.trisandhya.sunrisealarm.alarm.SandhyaScheduler
+import com.trisandhya.sunrisealarm.data.SandhyaPrefs
 import com.trisandhya.sunrisealarm.databinding.ActivityAlarmBinding
 import com.trisandhya.sunrisealarm.model.Junction
 import com.trisandhya.sunrisealarm.util.AlarmPhrasing
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -66,6 +73,20 @@ class AlarmActivity : AppCompatActivity() {
         binding.tvRelative.text = AlarmPhrasing.relative(this, event, ZonedDateTime.now())
         binding.tvTime.text = AlarmPhrasing.clock(event)
 
+        // Close once the alarm stops ringing (timeout, or a notification button), rather
+        // than holding the screen on. The time limit covers the no-service fallback.
+        lifecycleScope.launch {
+            withTimeoutOrNull(AlarmSoundService.RING_TIMEOUT_MS + CLOSE_GRACE_MS) {
+                AlarmSoundService.ended.first { it == junction }
+            }
+            finish()
+        }
+
+        junction?.let {
+            binding.btnSnooze.text =
+                getString(R.string.snooze_button, SandhyaPrefs(this).snoozeMinutes(it))
+        }
+
         // Route both buttons through AlarmReceiver so snooze/dismiss have a single code
         // path shared with the notification actions (scheduling, the snoozed status
         // notification, and the toast all live there).
@@ -106,5 +127,6 @@ class AlarmActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_JUNCTION = "junction"
+        private const val CLOSE_GRACE_MS = 5_000L
     }
 }
