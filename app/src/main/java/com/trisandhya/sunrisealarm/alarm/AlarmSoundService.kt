@@ -22,13 +22,16 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.getSystemService
 import com.trisandhya.sunrisealarm.data.SandhyaPrefs
 import com.trisandhya.sunrisealarm.model.Junction
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /**
  * Plays the alarm sound — the user's chosen tone or their own audio — on a loop until
- * the user dismisses or snoozes, or a safety timeout elapses.
+ * the user dismisses or snoozes, or a safety timeout elapses. On timeout the alarm is
+ * treated as snoozed: [AlarmReceiver] has already armed the next ring.
  *
  * A foreground service rather than a bare MediaPlayer because the sound must keep
  * playing with the screen off, past the brief window a broadcast receiver gets. It is
@@ -46,7 +49,8 @@ class AlarmSoundService : Service() {
     private var triedFallback = false
 
     private val handler = Handler(Looper.getMainLooper())
-    private val timeout = Runnable { stopSelf() }
+    private var timeout: Runnable? = null
+    private var ringing: Junction? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -77,12 +81,30 @@ class AlarmSoundService : Service() {
         }
         ServiceCompat.startForeground(this, AlarmNotifier.alarmNotificationId(junction), notification, type)
 
+        ringing = junction
         startRinging()
 
         // Never ring forever if the user is away; keep it alarm-length.
-        handler.removeCallbacks(timeout)
-        handler.postDelayed(timeout, RING_TIMEOUT_MS)
+        val nextRingMillis = intent?.getLongExtra(EXTRA_NEXT_RING, 0L) ?: 0L
+        timeout?.let(handler::removeCallbacks)
+        timeout = Runnable { onUnanswered(junction, eventTime, nextRingMillis) }
+            .also { handler.postDelayed(it, RING_TIMEOUT_MS) }
         return START_NOT_STICKY
+    }
+
+    /** Nobody responded: say when it rings again, or that the reminder was missed. */
+    private fun onUnanswered(junction: Junction, eventTime: ZonedDateTime, nextRingMillis: Long) {
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        // Switched off while ringing: the re-ring was cancelled along with it.
+        if (SandhyaPrefs(this).isEnabled(junction)) {
+            if (nextRingMillis > 0L) {
+                val nextRing = Instant.ofEpochMilli(nextRingMillis).atZone(ZoneId.systemDefault())
+                AlarmNotifier.showSnoozed(this, junction, nextRing)
+            } else {
+                AlarmNotifier.showMissed(this, junction, eventTime)
+            }
+        }
+        stopSelf()
     }
 
     private fun startRinging() {
@@ -178,7 +200,8 @@ class AlarmSoundService : Service() {
     }
 
     override fun onDestroy() {
-        handler.removeCallbacks(timeout)
+        timeout?.let(handler::removeCallbacks)
+        ringing?.let { _ended.tryEmit(it) }
         releasePlayer()
         runCatching { vibrator()?.cancel() }
         focusRequest?.let { getSystemService<AudioManager>()?.abandonAudioFocusRequest(it) }
@@ -192,7 +215,15 @@ class AlarmSoundService : Service() {
         const val ACTION_STOP = "com.trisandhya.sunrisealarm.ACTION_STOP_SOUND"
 
         /** How long the alarm rings if the user never acts. */
-        private const val RING_TIMEOUT_MS = 60_000L
+        const val RING_TIMEOUT_MS = 60_000L
+
+        /** Epoch millis of the already-armed next ring; absent if there is none. */
+        const val EXTRA_NEXT_RING = "next_ring"
+
+        private val _ended = MutableSharedFlow<Junction>(extraBufferCapacity = 1)
+
+        /** Emits when a junction stops ringing, so the full-screen page can close. */
+        val ended = _ended.asSharedFlow()
 
         fun stop(context: Context) {
             runCatching {

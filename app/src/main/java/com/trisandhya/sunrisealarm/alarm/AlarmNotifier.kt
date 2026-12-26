@@ -37,7 +37,10 @@ object AlarmNotifier {
     // foreground playback service cannot start (so the alarm is never silent).
     private const val ALARM_FALLBACK_CHANNEL_ID = "sandhya_alarms_fallback"
 
-    private const val SNOOZED_CHANNEL_ID = "sandhya_snoozed"
+    // Bumped from "sandhya_snoozed", which was low importance: phones hide those from
+    // the lock screen, where the Cancel button has to be reachable.
+    private const val SNOOZED_CHANNEL_ID = "sandhya_snoozed_v2"
+    private const val LEGACY_SNOOZED_CHANNEL_ID = "sandhya_snoozed"
 
     // Added to a junction's request code so each action button gets a distinct
     // PendingIntent, separate from the alarm PendingIntents in SandhyaScheduler.
@@ -60,6 +63,7 @@ object AlarmNotifier {
 
         // The old sound-carrying channel is obsolete now that the service plays sound.
         manager.deleteNotificationChannel(LEGACY_ALARM_CHANNEL_ID)
+        manager.deleteNotificationChannel(LEGACY_SNOOZED_CHANNEL_ID)
 
         if (manager.getNotificationChannel(ALARM_CHANNEL_ID) == null) {
             // Silent, but still HIGH so it heads-up and shows full-screen; the service
@@ -97,12 +101,12 @@ object AlarmNotifier {
         }
 
         if (manager.getNotificationChannel(SNOOZED_CHANNEL_ID) == null) {
-            // Silent and low: this is a status chip the user can act on, not an alert.
+            // No sound, vibration or heads-up: a status the user can act on, not an alert.
             manager.createNotificationChannel(
                 NotificationChannel(
                     SNOOZED_CHANNEL_ID,
                     context.getString(R.string.channel_snoozed),
-                    NotificationManager.IMPORTANCE_LOW
+                    NotificationManager.IMPORTANCE_DEFAULT
                 ).apply {
                     description = context.getString(R.string.channel_snoozed_description)
                     setSound(null, null)
@@ -210,10 +214,9 @@ object AlarmNotifier {
             .setSmallIcon(R.drawable.ic_sandhya_notification)
             .setContentTitle(context.getString(R.string.snoozed_title, label))
             .setContentText(context.getString(R.string.snoozed_body, ringText))
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
-            .setSilent(true)
             .setContentIntent(appContentIntent(context, junction.requestCode + SNOOZED_CONTENT_OFFSET))
             .addAction(
                 0,
@@ -225,6 +228,38 @@ object AlarmNotifier {
         NotificationManagerCompat.from(context)
             .notify(junction.requestCode + SNOOZED_NOTIF_OFFSET, notification)
     }
+
+    /**
+     * Left behind when an unanswered alarm stops repeating, so it never just vanishes.
+     * Shares the snoozed status's id: the next firing or a dismiss clears either one.
+     */
+    fun showMissed(context: Context, junction: Junction, eventTime: ZonedDateTime) {
+        ensureChannels(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context, Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+
+        val notification = NotificationCompat.Builder(context, SNOOZED_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_sandhya_notification)
+            .setContentTitle(context.getString(R.string.missed_title, context.getString(junction.labelRes)))
+            .setContentText(AlarmPhrasing.body(context, junction, eventTime))
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setContentIntent(appContentIntent(context, junction.requestCode + SNOOZED_CONTENT_OFFSET))
+            .build()
+
+        NotificationManagerCompat.from(context)
+            .notify(junction.requestCode + SNOOZED_NOTIF_OFFSET, notification)
+    }
+
+    /** False on Android 14+ when the alarm page may not open over the lock screen. */
+    fun canShowFullScreen(context: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+            context.getSystemService<NotificationManager>()?.canUseFullScreenIntent() != false
 
     /** Opens the app's main screen when the notification body is tapped. */
     private fun appContentIntent(context: Context, requestCode: Int): PendingIntent {
@@ -265,7 +300,7 @@ object AlarmNotifier {
         NotificationManagerCompat.from(context).cancel(junction.requestCode)
     }
 
-    /** Cancels the low-priority "snoozed" status notification. */
+    /** Cancels the "snoozed" (or "missed") status notification. */
     fun cancelSnoozed(context: Context, junction: Junction) {
         NotificationManagerCompat.from(context).cancel(junction.requestCode + SNOOZED_NOTIF_OFFSET)
     }

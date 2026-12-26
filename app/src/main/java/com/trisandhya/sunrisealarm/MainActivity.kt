@@ -34,6 +34,7 @@ import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.slider.Slider
 import com.google.android.material.snackbar.Snackbar
+import com.trisandhya.sunrisealarm.alarm.AlarmNotifier
 import com.trisandhya.sunrisealarm.data.SandhyaPrefs
 import com.trisandhya.sunrisealarm.databinding.ActivityMainBinding
 import com.trisandhya.sunrisealarm.databinding.ItemJunctionRowBinding
@@ -695,8 +696,8 @@ class MainActivity : AppCompatActivity() {
     private fun updateBanner() = renderBanner(viewModel.state.value)
 
     /**
-     * Surfaces the two settings that silently break alarms: exact-alarm permission
-     * and blocked notifications. Both leave the app looking like it works.
+     * Surfaces the settings that silently break alarms. All of them leave the app
+     * looking like it works.
      */
     private fun renderBanner(state: UiState) {
         val notificationsBlocked = !NotificationManagerCompat.from(this).areNotificationsEnabled()
@@ -709,6 +710,9 @@ class MainActivity : AppCompatActivity() {
             }
             state.isBackgroundRestricted ->
                 showBanner(R.string.banner_background_restricted) { openAppSettings() }
+            // Without this the alarm only reaches the drawer when the phone is locked.
+            !AlarmNotifier.canShowFullScreen(this) && state.rows.any { it.enabled } ->
+                showBanner(R.string.banner_full_screen) { openFullScreenSettings() }
             state.needsBatteryExemption ->
                 showBanner(R.string.banner_battery) { requestBatteryExemption() }
             notificationsBlocked && state.rows.any { it.enabled } ->
@@ -728,6 +732,16 @@ class MainActivity : AppCompatActivity() {
         runCatching {
             startActivity(
                 Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                    .setData(Uri.fromParts("package", packageName, null))
+            )
+        }.onFailure { openAppSettings() }
+    }
+
+    private fun openFullScreenSettings() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        runCatching {
+            startActivity(
+                Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT)
                     .setData(Uri.fromParts("package", packageName, null))
             )
         }.onFailure { openAppSettings() }

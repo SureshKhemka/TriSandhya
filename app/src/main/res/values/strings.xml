@@ -56,6 +56,7 @@
     <string name="channel_snoozed_description">Shows when an alarm is snoozed, with an option to cancel it</string>
     <string name="snoozed_title">%1$s snoozed</string>
     <string name="snoozed_body">Rings at %1$s</string>
+    <string name="missed_title">%1$s reminder missed</string>
 
     <!-- Background -->
     <string name="background_label">Background</string>
@@ -116,6 +117,7 @@
 
     <!-- Permission banners -->
     <string name="banner_exact_alarm">Exact alarms are turned off for TriSandhya, so alarms may fire late. Enable them for on-time reminders.</string>
+    <string name="banner_full_screen">Full-screen notifications are off for TriSandhya, so alarms won\'t open over the lock screen with Snooze and Dismiss buttons. Turn them on.</string>
     <string name="banner_battery">Battery optimization is on for TriSandhya, so alarms may not fire. Allow it to run in the background.</string>
     <string name="banner_background_restricted">TriSandhya is restricted from running in the background, so alarms won\'t fire. Allow background activity in Settings.</string>
     <string name="banner_notifications">Notifications are blocked, so alarms will be scheduled but you won\'t see or hear them.</string>

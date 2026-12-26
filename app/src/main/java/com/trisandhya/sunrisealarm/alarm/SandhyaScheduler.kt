@@ -10,6 +10,7 @@ import androidx.core.content.getSystemService
 import com.trisandhya.sunrisealarm.data.SandhyaPrefs
 import com.trisandhya.sunrisealarm.model.Junction
 import com.trisandhya.sunrisealarm.solar.SolarCalculator
+import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -118,6 +119,25 @@ class SandhyaScheduler(private val context: Context) {
         return armAt(junction, fireAt, isSnooze = true, eventMillis = eventMillis)
     }
 
+    /**
+     * Arms the re-ring for an alarm that has just started ringing, in case the user
+     * never responds. Uses the same PendingIntent as a manual snooze, so an explicit
+     * Snooze replaces it and Dismiss cancels it.
+     *
+     * Armed at the start of the ring rather than when it times out, so the re-ring
+     * still happens if the system kills the app mid-ring.
+     *
+     * @return when it will ring again, or null once [AUTO_SNOOZE_LIMIT_MINUTES] is reached.
+     */
+    fun armUnansweredReRing(
+        junction: Junction,
+        eventTime: ZonedDateTime,
+        now: ZonedDateTime = ZonedDateTime.now()
+    ): ZonedDateTime? {
+        val fireAt = nextUnansweredRing(now, eventTime, prefs.snoozeMinutes(junction)) ?: return null
+        return armAt(junction, fireAt, isSnooze = true, eventMillis = eventTime.toInstant().toEpochMilli())
+    }
+
     @SuppressLint("MissingPermission")
     private fun armAt(
         junction: Junction,
@@ -144,6 +164,8 @@ class SandhyaScheduler(private val context: Context) {
     fun cancel(junction: Junction) {
         alarmManager?.cancel(alarmPendingIntent(junction, isSnooze = false))
         cancelSnooze(junction)
+        // The status notification would otherwise promise a re-ring that won't come.
+        AlarmNotifier.cancelSnoozed(context, junction)
     }
 
     fun cancelSnooze(junction: Junction) {
@@ -194,5 +216,30 @@ class SandhyaScheduler(private val context: Context) {
 
         /** Long enough to cross a polar winter and still find the next sunrise. */
         private const val SEARCH_HORIZON_DAYS = 400
+
+        /**
+         * An unanswered alarm keeps re-ringing until this long after the event, so a
+         * phone left at home does not ring all night. A "missed" notification follows.
+         */
+        const val AUTO_SNOOZE_LIMIT_MINUTES = 60L
+
+        /**
+         * When an alarm that started ringing at [ringStart] should ring again if ignored,
+         * or null if that would be too long after [eventTime].
+         *
+         * Counted from the start of the ring, so 5:51 repeats at 5:56 and 6:01. A snooze
+         * no longer than the ring itself is counted from the end, leaving a gap between.
+         */
+        fun nextUnansweredRing(
+            ringStart: ZonedDateTime,
+            eventTime: ZonedDateTime,
+            snoozeMinutes: Int
+        ): ZonedDateTime? {
+            val snoozeMillis = snoozeMinutes * 60_000L
+            val ringMillis = AlarmSoundService.RING_TIMEOUT_MS
+            val delay = if (snoozeMillis > ringMillis) snoozeMillis else ringMillis + snoozeMillis
+            val next = ringStart.plus(Duration.ofMillis(delay))
+            return next.takeUnless { it.isAfter(eventTime.plusMinutes(AUTO_SNOOZE_LIMIT_MINUTES)) }
+        }
     }
 }
